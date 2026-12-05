@@ -2,7 +2,7 @@
 // the bodies, the HUD (Fuel + Data), the Survey Log panel, the scoop storm and end screens.
 // Every pixel is procedural; no images are loaded anywhere.
 
-import { MAP_W, MAP_H, RARITY, MAJOR_IDS } from './world.js';
+import { MAP_W, MAP_H, RARITY, MAJOR_IDS, MAJOR_SITES, COMET_ORBIT } from './world.js';
 
 export const W = 1280;
 export const H = 800;
@@ -66,10 +66,36 @@ export function drawBackground(ctx, stars, t) {
   glow(ctx, 180, 640, 220, 'rgba(20,120,160,0.16)', 0.5);
 }
 
+// Comet Ansa's ellipse, drawn faint under everything so its path reads as a route.
+export function drawCometOrbit(ctx) {
+  ctx.strokeStyle = 'rgba(160,220,255,0.13)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 9]);
+  ctx.beginPath();
+  ctx.ellipse(COMET_ORBIT.cx, COMET_ORBIT.cy, COMET_ORBIT.rx, COMET_ORBIT.ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
 export function drawBody(ctx, body, t, hovered, visited, scanned) {
   const { x, y, r } = body;
   const pulse = body.anomaly ? 1 + 0.12 * Math.sin(t * 0.004) : 1;
   const R = r * pulse;
+
+  // Comet Ansa wears its tail behind its direction of travel.
+  if (body.comet && body.tail) {
+    const tx = -body.tail.x, ty = -body.tail.y;
+    const tailLen = R * 8;
+    const grad = ctx.createLinearGradient(x, y, x + tx * tailLen, y + ty * tailLen);
+    grad.addColorStop(0, 'rgba(190,240,255,0.5)');
+    grad.addColorStop(1, 'rgba(190,240,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(x + ty * R * 0.7, y - tx * R * 0.7);
+    ctx.lineTo(x + tx * tailLen, y + ty * tailLen);
+    ctx.lineTo(x - ty * R * 0.7, y + tx * R * 0.7);
+    ctx.closePath(); ctx.fill();
+  }
 
   glow(ctx, x, y, R * 2.6, body.c1, body.kind === 'anomaly' || body.kind === 'gate' ? 0.55 : 0.30);
 
@@ -109,6 +135,48 @@ export function drawBody(ctx, body, t, hovered, visited, scanned) {
     }
     ctx.restore();
   }
+  if (body.kind === 'ocean') {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.clip();
+    ctx.strokeStyle = 'rgba(202,240,248,0.55)';
+    ctx.lineWidth = 2;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      for (let px = -R; px <= R; px += 4) {
+        const py = y + i * R * 0.38 + Math.sin(px * 0.11 + t * 0.003 + i * 2) * 3;
+        if (px === -R) ctx.moveTo(x + px, py); else ctx.lineTo(x + px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (body.kind === 'garden') {
+    // A cracked dome over green dark: an arc, a shine, and lit garden rows.
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = 'rgba(64,145,108,0.5)';
+    ctx.fillRect(x - R, y + R * 0.1, R * 2, R);
+    ctx.strokeStyle = 'rgba(216,243,220,0.8)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(x, y + R * 0.15, R * 0.92, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    ctx.fillStyle = 'rgba(183,228,199,0.85)';
+    for (const dx of [-0.5, -0.15, 0.2, 0.55]) {
+      ctx.beginPath(); ctx.arc(x + dx * R, y + R * 0.45, 2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  if (body.kind === 'glass') {
+    // Black glass: a hard diagonal shine that never quite reflects anything.
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.clip();
+    const sg = ctx.createLinearGradient(x - R, y - R, x + R, y + R);
+    sg.addColorStop(0.32, 'rgba(255,255,255,0)');
+    sg.addColorStop(0.5, 'rgba(220,230,255,0.4)');
+    sg.addColorStop(0.62, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(x - R, y - R, R * 2, R * 2);
+    ctx.restore();
+  }
   if (body.crater) {
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     for (const [dx, dy, cr] of [[-0.3, 0.2, 0.28], [0.25, -0.25, 0.2], [0.1, 0.35, 0.16]]) {
@@ -129,6 +197,25 @@ export function drawBody(ctx, body, t, hovered, visited, scanned) {
     ctx.strokeRect(-R * 0.7, -R * 0.25, R * 1.4, R * 0.5);
     ctx.beginPath(); ctx.moveTo(-R * 0.7, 0); ctx.lineTo(-R * 1.1, -R * 0.4); ctx.moveTo(-R * 0.7, 0); ctx.lineTo(-R * 1.1, R * 0.4); ctx.stroke();
     ctx.restore();
+  }
+  if (body.kind === 'station') {
+    // Relay Echo-9: a dish, a mast, and a light that has blinked for forty years.
+    ctx.strokeStyle = '#dfe6ff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - R * 1.5); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x - R * 0.35, y - R * 0.4, R * 0.55, -0.6, 1.6); ctx.stroke();
+    const on = Math.sin(t * 0.004) > 0.2;
+    ctx.fillStyle = on ? '#ff5a5a' : 'rgba(255,90,90,0.25)';
+    ctx.beginPath(); ctx.arc(x, y - R * 1.5, 3, 0, Math.PI * 2); ctx.fill();
+  }
+  if (body.beacon) {
+    // Ilo's cache beacon: a short mast and a patient amber blink.
+    ctx.strokeStyle = 'rgba(230,220,200,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y - R * 0.5); ctx.lineTo(x, y - R * 1.35); ctx.stroke();
+    const on = Math.sin(t * 0.005 + 1.3) > 0;
+    ctx.fillStyle = on ? '#ffd166' : 'rgba(255,209,102,0.25)';
+    ctx.beginPath(); ctx.arc(x, y - R * 1.35, 3, 0, Math.PI * 2); ctx.fill();
   }
   if (body.anomaly) {
     ctx.strokeStyle = 'rgba(255,143,209,0.9)';
@@ -162,6 +249,21 @@ export function drawBody(ctx, body, t, hovered, visited, scanned) {
     ctx.beginPath(); ctx.arc(x, y, R + 12, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
   }
+}
+
+// A distress beacon: an expanding SOS ring that begs to be answered in time.
+export function drawDistressMarker(ctx, x, y, t) {
+  const ph = (t % 1600) / 1600;
+  ctx.strokeStyle = `rgba(255,90,90,${0.85 * (1 - ph)})`;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x, y, 10 + ph * 42, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#ff5a5a';
+  ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.font = '700 11px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ff8f8f';
+  ctx.fillText('SOS', x, y - 18);
+  ctx.textAlign = 'left';
 }
 
 export function drawShip(ctx, ship, t, target) {
@@ -208,6 +310,45 @@ export function drawScanPulse(ctx, x, y, t, startedAt) {
   ctx.beginPath(); ctx.arc(x, y, 12 + age * 70, 0, Math.PI * 2); ctx.stroke();
 }
 
+// Course preview at the cursor: what this hop costs before the player commits.
+// A route is a decision only when its price is visible.
+export function drawHoverTip(ctx, state) {
+  const body = state.hoverBody;
+  if (!body || state.phase !== 'play') return;
+  const cost = state.hoverCost;
+  const tags = [];
+  if (MAJOR_IDS.includes(body.id)) tags.push('◆ MAJOR SITE');
+  if (body.find.fuel) tags.push(`ICE → +${body.find.fuel} FUEL`);
+  if (body.find.scoop) tags.push('FUEL SCOOP');
+  if (body.comet) tags.push('MOVING TARGET');
+  if (state.harvested.has(body.id)) tags.push('✓ LOGGED');
+  else if (state.scanned.has(body.id)) tags.push('SCANNED — UNLOGGED');
+  else tags.push('UNSCANNED');
+
+  const w = 224, h = tags.length > 1 ? 84 : 68;
+  let x = state.mouseX + 20;
+  let y = state.mouseY + 18;
+  if (x + w > MAP_W - 6) x = state.mouseX - w - 14;
+  if (y + h > H - 6) y = state.mouseY - h - 12;
+  ctx.fillStyle = 'rgba(4,10,34,0.94)';
+  roundRect(ctx, x, y, w, h, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(143,216,255,0.7)';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, x, y, w, h, 8); ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 14px Georgia, serif';
+  ctx.fillText(body.name, x + 12, y + 22);
+  const afford = cost !== null && cost <= state.fuel;
+  ctx.fillStyle = afford ? '#8fd8ff' : '#ff8f8f';
+  ctx.font = '13px "Segoe UI", sans-serif';
+  let costLine = cost === null ? 'You are here.' : afford ? `Course: ${cost} fuel` : `Needs ${cost} fuel — tanks hold ${Math.floor(state.fuel)}`;
+  if (cost !== null && state.storm > 0) costLine += `  ·  storm toll ~+${Math.ceil(cost * 0.6)}`;
+  ctx.fillText(costLine, x + 12, y + 43);
+  ctx.fillStyle = '#ffd166';
+  ctx.font = '700 11px "Segoe UI", sans-serif';
+  ctx.fillText(tags.join('   '), x + 12, y + (tags.length > 1 ? 66 : 60));
+}
+
 export function drawHud(ctx, state) {
   // Top bar.
   ctx.fillStyle = 'rgba(4,8,28,0.85)';
@@ -242,12 +383,36 @@ export function drawHud(ctx, state) {
   ctx.font = '700 16px "Segoe UI", sans-serif';
   ctx.fillText(`DATA  ${state.data}`, 900, 36);
 
-  // Day + major sites.
+  // Day + major sites (+ a storm warning that cannot be missed).
   ctx.fillStyle = 'rgba(220,232,255,0.85)';
   ctx.font = '14px "Segoe UI", sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(`Day ${state.log.day}   ·   Sites ${state.majorFound}/${MAJOR_IDS.length}`, W - 18, 35);
   ctx.textAlign = 'left';
+  if (state.storm > 0) {
+    const blink = Math.sin(performance.now() * 0.012) > -0.2;
+    ctx.fillStyle = blink ? '#ff5a5a' : 'rgba(255,90,90,0.35)';
+    ctx.font = '700 13px "Segoe UI", sans-serif';
+    ctx.fillText(`⚠ SOLAR STORM — BURN ×1.6 · ${Math.ceil(state.storm)}s`, 380, 52);
+  }
+  if (state.muted) {
+    ctx.fillStyle = 'rgba(220,232,255,0.5)';
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.fillText('SOUND OFF (M)', 18, 52);
+  }
+}
+
+// Low tanks change the light of the whole chart: a slow red pulse at the edges.
+export function drawVignette(ctx, state, t) {
+  if (state.phase !== 'play' && state.phase !== 'scoop') return;
+  if (state.fuel >= 18) return;
+  const depth = (18 - state.fuel) / 18;
+  const a = 0.10 + depth * 0.16 * (0.6 + 0.4 * Math.sin(t * 0.006));
+  const grad = ctx.createRadialGradient(MAP_W / 2, H / 2, H * 0.42, MAP_W / 2, H / 2, H * 0.78);
+  grad.addColorStop(0, 'rgba(255,40,40,0)');
+  grad.addColorStop(1, `rgba(255,40,40,${a})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, MAP_W, H);
 }
 
 // Button layout for the side panel: two columns, fixed rows, so drawing and
@@ -265,6 +430,27 @@ export function buttonRects(state) {
   ];
 }
 
+// The standing objective, in priority order: an expiring beacon outranks the
+// guided first hop, which outranks the long survey.
+function objectiveLines(state) {
+  if (state.distress) {
+    return {
+      color: '#ff8f8f',
+      lines: [`A beacon fades at ${state.distress.bodyName} — ${state.distress.daysLeft} day${state.distress.daysLeft === 1 ? '' : 's'} left.`, 'Answer it for salvage: bonus Data and fuel.'],
+    };
+  }
+  if (!state.harvested.has('ilo')) {
+    return {
+      color: '#8fd8ff',
+      lines: ['First hop: the beacon rock Ilo, close by port.', 'Scan it and log the survey cache to learn the ropes.'],
+    };
+  }
+  return {
+    color: '#8fd8ff',
+    lines: [`Chart the six major sites ◆ — ${state.majorFound} of ${MAJOR_SITES} done.`, 'Ice refines to fuel; Orun\u2019s storm scoops it.'],
+  };
+}
+
 export function drawPanel(ctx, state) {
   const x = PANEL_X;
   const buttons = buttonRects(state);
@@ -273,7 +459,19 @@ export function drawPanel(ctx, state) {
   ctx.strokeStyle = 'rgba(90,140,255,0.35)';
   ctx.beginPath(); ctx.moveTo(x, TOP_H); ctx.lineTo(x, H); ctx.stroke();
 
-  let y = TOP_H + 26;
+  // Objective block.
+  const obj = objectiveLines(state);
+  ctx.fillStyle = obj.color;
+  ctx.font = '700 13px "Segoe UI", sans-serif';
+  ctx.fillText('OBJECTIVE', x + 18, TOP_H + 26);
+  ctx.fillStyle = 'rgba(232,241,255,0.92)';
+  ctx.font = '13px "Segoe UI", sans-serif';
+  ctx.fillText(obj.lines[0], x + 18, TOP_H + 46);
+  ctx.fillText(obj.lines[1], x + 18, TOP_H + 64);
+  ctx.strokeStyle = 'rgba(90,140,255,0.35)';
+  ctx.beginPath(); ctx.moveTo(x + 18, TOP_H + 76); ctx.lineTo(W - 18, TOP_H + 76); ctx.stroke();
+
+  let y = TOP_H + 102;
   ctx.fillStyle = '#8fd8ff';
   ctx.font = '700 15px "Segoe UI", sans-serif';
   ctx.fillText('AT YOUR BERTH', x + 18, y);
@@ -291,13 +489,15 @@ export function drawPanel(ctx, state) {
     y += 20;
     if (state.scanned.has(body.id)) {
       const f = body.find;
+      const value = state.scanValue && state.scanValue.has(body.id) ? state.scanValue.get(body.id) : f.data;
       ctx.fillStyle = RARITY[f.rarity].color;
       ctx.font = '700 13px "Segoe UI", sans-serif';
-      ctx.fillText(`${RARITY[f.rarity].label}  ·  +${f.data} DATA`, x + 18, y);
+      const fuelHint = f.fuel && !state.harvested.has(body.id) ? `  ·  +${f.fuel} FUEL` : '';
+      ctx.fillText(`${RARITY[f.rarity].label}  ·  +${value} DATA${fuelHint}`, x + 18, y);
       y += 22;
       ctx.fillStyle = '#e8f1ff';
       ctx.font = 'italic 14px Georgia, serif';
-      wrapText(ctx, f.text, x + 18, y, W - x - 36, 20);
+      wrapText(ctx, f.text, x + 18, y, W - x - 36, 19);
       y += 46;
     } else {
       ctx.fillStyle = 'rgba(220,232,255,0.7)';
@@ -348,7 +548,7 @@ export function drawPanel(ctx, state) {
   ctx.strokeStyle = 'rgba(90,140,255,0.35)';
   ctx.beginPath(); ctx.moveTo(x + 18, logY + 8); ctx.lineTo(W - 18, logY + 8); ctx.stroke();
 
-  const entries = state.log.entries.slice(-5);
+  const entries = state.log.entries.slice(-4);
   let ly = logY + 34;
   if (entries.length === 0) {
     ctx.fillStyle = 'rgba(220,232,255,0.6)';
@@ -356,7 +556,7 @@ export function drawPanel(ctx, state) {
     ctx.fillText('No finds yet. The cluster is waiting.', x + 18, ly);
   }
   for (const e of entries) {
-    const col = e.kind === 'warning' ? '#ff8f8f' : e.kind === 'story' ? '#ff8fd1' : e.kind === 'note' ? '#8fd8ff' : '#7dffb0';
+    const col = e.kind === 'warning' ? '#ff8f8f' : e.kind === 'story' ? '#ff8fd1' : e.kind === 'event' ? '#ffb35c' : e.kind === 'note' ? '#8fd8ff' : '#7dffb0';
     ctx.fillStyle = col;
     ctx.font = '700 12px "Segoe UI", sans-serif';
     ctx.fillText(`DAY ${e.day} — ${e.title.toUpperCase()}`, x + 18, ly);
@@ -371,14 +571,17 @@ export function drawPanel(ctx, state) {
   ctx.fillStyle = 'rgba(220,232,255,0.55)';
   ctx.font = '12px "Segoe UI", sans-serif';
   ctx.fillText('Click a body to fly · Space scan · Enter log & harvest', x + 18, H - 26);
-  ctx.fillText('Arrows / WASD nudge course · R restart', x + 18, H - 10);
+  ctx.fillText('Arrows / WASD nudge course · R restart · M sound', x + 18, H - 10);
 }
 
 export function drawBanner(ctx, banner, t) {
   if (!banner) return;
   const age = t - banner.at;
-  if (age > 3400) return;
-  const alpha = age < 300 ? age / 300 : age > 2800 ? (3400 - age) / 600 : 1;
+  // A pinned banner (the demo hooks hold one for screenshots) never expires.
+  if (!banner.pinned && age > 3400) return;
+  const alpha = banner.pinned
+    ? Math.min(1, age / 300)
+    : age < 300 ? age / 300 : age > 2800 ? (3400 - age) / 600 : 1;
   ctx.globalAlpha = Math.max(0, alpha);
   const w = 620, h = 64;
   const x = (MAP_W - w) / 2, y = 84; // centred over the chart, clear of the side panel
@@ -441,6 +644,21 @@ export function drawScoop(ctx, state, t) {
   ctx.textAlign = 'center';
   ctx.fillText(`FUEL SCOOP  ${Math.round(state.scoop.progress * 100)}%   ·   FUEL ${Math.round(state.fuel)}`, MAP_W / 2, py - 12);
   ctx.textAlign = 'left';
+
+  // Hull margin while out of the stream: how long before the storm wins.
+  if (state.scoop.outTime > 0) {
+    const left = Math.max(0, 1 - state.scoop.outTime / 3.5);
+    const hx = 120, hy = H - 104, hw = MAP_W - 240, hh = 8;
+    ctx.fillStyle = '#0b1230';
+    roundRect(ctx, hx, hy, hw, hh, 4); ctx.fill();
+    ctx.fillStyle = '#ff5a5a';
+    if (left > 0) { roundRect(ctx, hx + 1, hy + 1, (hw - 2) * left, hh - 2, 3); ctx.fill(); }
+    ctx.fillStyle = '#ff8f8f';
+    ctx.font = '700 12px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('HULL MARGIN', MAP_W / 2, hy - 6);
+    ctx.textAlign = 'left';
+  }
 }
 
 export function drawEnd(ctx, state) {
@@ -462,22 +680,28 @@ export function drawEnd(ctx, state) {
   ctx.font = '700 26px "Segoe UI", sans-serif';
   ctx.fillStyle = '#8fd8ff';
   ctx.fillText(`DATA  ${state.data}      FUEL LEFT  ${Math.round(state.fuel)}      SITES  ${state.majorFound}/${MAJOR_IDS.length}`, W / 2, 230);
+  const stats = state.end.stats;
+  if (stats) {
+    ctx.font = '700 17px "Segoe UI", sans-serif';
+    ctx.fillStyle = 'rgba(220,232,255,0.85)';
+    ctx.fillText(`FINDS LOGGED  ${stats.finds}      BODIES SCANNED  ${stats.scanned} OF 20      DAYS AT SURVEY  ${stats.days}`, W / 2, 262);
+  }
   if (complete) {
     ctx.fillStyle = '#ffd166';
     ctx.font = '700 22px Georgia, serif';
-    ctx.fillText(`GRADE  ${state.end.grade}`, W / 2, 272);
+    ctx.fillText(`GRADE  ${state.end.grade}`, W / 2, 300);
   }
 
   // The full log.
   ctx.fillStyle = '#8fd8ff';
   ctx.font = '700 16px "Segoe UI", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('THE SURVEY LOG — WHAT THE PELITA FOUND', 120, 320);
-  let y = 350;
+  ctx.fillText('THE SURVEY LOG — WHAT THE PELITA FOUND', 120, 336);
+  let y = 366;
   ctx.font = '14px Georgia, serif';
   for (const e of state.log.entries) {
     if (y > 660) break;
-    ctx.fillStyle = e.kind === 'warning' ? '#ff8f8f' : '#7dffb0';
+    ctx.fillStyle = e.kind === 'warning' ? '#ff8f8f' : e.kind === 'event' ? '#ffb35c' : '#7dffb0';
     ctx.fillText(`Day ${e.day} — ${e.title}`, 120, y);
     ctx.fillStyle = 'rgba(232,241,255,0.9)';
     y += wrapText(ctx, e.text, 140, y + 20, W - 260, 19);
@@ -501,21 +725,26 @@ export function drawTitle(ctx, t) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd166';
   ctx.font = '700 64px Georgia, serif';
-  ctx.fillText('DRIFTLIGHT', W / 2, 300);
+  ctx.fillText('DRIFTLIGHT', W / 2, 290);
   ctx.fillStyle = '#8fd8ff';
   ctx.font = 'italic 22px Georgia, serif';
-  ctx.fillText('You are the lone survey ship SV Pelita, charting the Veil Cluster', W / 2, 345);
-  ctx.fillText('before your fuel runs out.', W / 2, 378);
+  ctx.fillText('You are the lone survey ship SV Pelita, charting the Veil Cluster', W / 2, 335);
+  ctx.fillText('before your fuel runs out.', W / 2, 368);
   ctx.fillStyle = '#e8f1ff';
   ctx.font = '16px "Segoe UI", sans-serif';
-  ctx.fillText('Click a body on the chart to set course. Scan it. Log what you find.', W / 2, 440);
-  ctx.fillText('Gas giants let you scoop fuel — if you can hold the storm.', W / 2, 468);
+  ctx.fillText('Twenty bodies on the chart — and one comet that will not sit still.', W / 2, 424);
+  ctx.fillText('Click a body to set course. Scan it. Log what you find.', W / 2, 452);
+  ctx.fillText('Chart the six major sites ◆. Ice refines to fuel; gas giants let you scoop it —', W / 2, 480);
+  ctx.fillText('if you can hold the storm. Answer distress beacons before they fade.', W / 2, 508);
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 20px "Segoe UI", sans-serif';
   const blink = 0.6 + 0.4 * Math.sin(t * 0.005);
   ctx.globalAlpha = blink;
-  ctx.fillText('CLICK ANYWHERE TO BEGIN', W / 2, 540);
+  ctx.fillText('CLICK ANYWHERE TO BEGIN', W / 2, 566);
   ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(220,232,255,0.6)';
+  ctx.font = '13px "Segoe UI", sans-serif';
+  ctx.fillText('Sound on (M to mute) · everything is clickable — the game plays mouse-only', W / 2, 600);
   ctx.textAlign = 'left';
 }
 
@@ -523,7 +752,8 @@ function kindLabel(kind) {
   return {
     rocky: 'Rocky world', desert: 'Desert world', ice: 'Ice world', gas: 'Storm gas giant',
     moon: 'Moon', ringed: 'Ringed giant', wreck: 'Derelict wreck', anomaly: 'Anomaly',
-    volcanic: 'Volcanic world', gate: 'Ancient gate',
+    volcanic: 'Volcanic world', gate: 'Ancient gate', ocean: 'Ocean world',
+    garden: 'Garden world', glass: 'Glass desert', station: 'Relay station', comet: 'Comet — moving',
   }[kind] || kind;
 }
 
